@@ -667,7 +667,12 @@ export async function llmLoadJob(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model_path: modelPath, quantization }),
   }, 20000);
-  if (r.ok && !r.job_id) return { ok: true, device: r.device };
+  if (r.ok && !r.job_id) {
+    const h = await llmHealth(endpoint);
+    return h.loaded
+      ? { ok: true, device: h.device ?? r.device }
+      : { ok: false, error: h.error || 'Сервер подтвердил запрос, но /llm/health сообщает, что модель не загружена.' };
+  }
   if (!r.job_id) return { ok: false, error: 'сервер не вернул job_id' };
   const final = await aiPollJob(base, r.job_id, j => {
     const warning = j.warnings?.[0] ? '⚠ ' + j.warnings[0] + ' · ' : '';
@@ -675,6 +680,12 @@ export async function llmLoadJob(
   }, signal ?? new AbortController().signal, 30 * 60 * 1000, 400);
   if (final.state !== 'done') return { ok: false, error: final.message || final.state };
   const h = await llmHealth(endpoint);
+  if (!h.loaded) {
+    return {
+      ok: false,
+      error: h.error || 'Задача загрузки завершилась, но сервер не подтвердил готовность LLM.',
+    };
+  }
   return { ok: true, device: h.device ?? undefined };
 }
 
