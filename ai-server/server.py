@@ -263,7 +263,7 @@ def embeddings_index(req: IndexReq):
 
 @app.post("/embeddings/clear")
 def embeddings_clear():
-    """Delete every persisted chapter index without unloading the embedding model."""
+    """Delete persisted indexes and release any explicitly preloaded embedding model."""
     with EMBED_LOCK:
         indexes = list_indexes()
         deleted = 0
@@ -275,6 +275,8 @@ def embeddings_clear():
                     deleted += 1
             except OSError as exc:
                 raise HTTPException(500, f"Не удалось удалить индекс главы {chapter_id}: {exc}")
+        _unload_embed_locked()
+        EMBED_STATE.update(error=None)
         return {"ok": True, "deleted": deleted, "indexes": indexes}
 
 
