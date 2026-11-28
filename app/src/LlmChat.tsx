@@ -148,7 +148,11 @@ export function LlmChat({ open: isOpen, onOpenChange: setIsOpen }: LlmChatProps)
       }));
       if (ready) s.toast('LLM загружена и готова');
       else s.toast(`Ошибка загрузки LLM: ${r.error || h.error || 'сервер не подтвердил готовность модели'}`);
-    } catch (e: any) { s.toast(`Ошибка: ${e?.message ?? e}`); }
+    } catch (e: any) {
+      const message = e?.message ?? String(e);
+      setStatus(st => ({ ...st, error: message }));
+      s.toast(`Ошибка загрузки LLM: ${message}`);
+    }
     finally { setLoadingModel(false); setLoadProg({ p: 0, stage: '' }); }
   };
 
