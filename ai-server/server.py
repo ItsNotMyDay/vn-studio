@@ -152,9 +152,25 @@ def _unload_embed_locked() -> None:
         pass
 
 
+def _encode_embedding_batch(texts: list[str]) -> list[list[float]]:
+    """Run inference in a separate frame so GPU tensor references die before cache cleanup."""
+    import torch
+
+    model = EMBED_STATE["model"]
+    tokenizer = EMBED_STATE["tokenizer"]
+    if model is None or tokenizer is None:
+        raise RuntimeError("embedding model did not initialize correctly")
+    device = next(model.parameters()).device
+    batch = tokenizer(texts, padding=True, truncation=True, max_length=512, return_tensors="pt").to(device)
+    with torch.no_grad():
+        out = model(**batch)
+        emb = out.last_hidden_state.mean(dim=1)
+        emb = torch.nn.functional.normalize(emb, p=2, dim=1)
+        return emb.cpu().numpy().tolist()
+
+
 def embed_texts(texts: list[str]) -> list[list[float]]:
     """Encode one batch, loading the encoder lazily and unloading it afterwards."""
-    import torch
     with EMBED_LOCK:
         try:
             if not EMBED_STATE["loaded"]:
@@ -163,24 +179,13 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
                         f"Embedding model folder not found: {EMBED_PATH_DEFAULT or '(not configured)'}"
                     )
                 load_embed(EMBED_PATH_DEFAULT)
-            model = EMBED_STATE["model"]
-            tokenizer = EMBED_STATE["tokenizer"]
-            if model is None or tokenizer is None:
-                raise RuntimeError("embedding model did not initialize correctly")
-            device = next(model.parameters()).device
-            batch = tokenizer(texts, padding=True, truncation=True, max_length=512, return_tensors="pt").to(device)
-            with torch.no_grad():
-                out = model(**batch)
-                emb = out.last_hidden_state.mean(dim=1)
-                emb = torch.nn.functional.normalize(emb, p=2, dim=1)
-                result = emb.cpu().numpy().tolist()
-            return result
+            # The helper returns plain Python lists; its model/tensor references
+            # are gone before the finally block clears weights and CUDA cache.
+            return _encode_embedding_batch(texts)
         except Exception as exc:
             EMBED_STATE.update(error=f"{type(exc).__name__}: {exc}")
             raise
         finally:
-            # Only Python lists leave this function; all tensors and model
-            # weights can be released before the next LLM/image-generation task.
             _unload_embed_locked()
 
 def cosine_sim(a, b):
