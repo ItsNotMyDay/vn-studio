@@ -135,8 +135,19 @@ export function LlmChat({ open: isOpen, onOpenChange: setIsOpen }: LlmChatProps)
     setLoadProg({ p: 0, stage: 'Старт…' });
     try {
       const r = await llmLoadJob(endpoint, aiCfg.llmPath || null, quantization, (p, stage) => setLoadProg({ p, stage }));
-      if (r.ok) { const h = await llmHealth(endpoint); setStatus(st => ({ ...st, loaded: true, path: h.path, device: h.device, quantization: h.quantization, error: null })); s.toast('LLM загружена и готова'); }
-      else s.toast(`Ошибка загрузки LLM: ${r.error ?? 'неизвестно'}`);
+      const h = await llmHealth(endpoint);
+      const ready = r.ok && h.loaded;
+      setStatus(st => ({
+        ...st,
+        online: true,
+        loaded: !!ready,
+        path: h.path,
+        device: h.device,
+        quantization: h.quantization,
+        error: ready ? undefined : (r.error || h.error || 'Сервер не подтвердил готовность LLM.'),
+      }));
+      if (ready) s.toast('LLM загружена и готова');
+      else s.toast(`Ошибка загрузки LLM: ${r.error || h.error || 'сервер не подтвердил готовность модели'}`);
     } catch (e: any) { s.toast(`Ошибка: ${e?.message ?? e}`); }
     finally { setLoadingModel(false); setLoadProg({ p: 0, stage: '' }); }
   };
@@ -318,7 +329,7 @@ export function LlmChat({ open: isOpen, onOpenChange: setIsOpen }: LlmChatProps)
             <Server size={10} /> {status.online ? 'онлайн' : 'офлайн'}
           </span>
           <span className="min-w-0 truncate text-[10px] text-mute opacity-60 text-left" title={status.path ?? ''}>
-            {status.loaded ? `${modelName(status.path)} · ${status.device ?? 'auto'}` : status.online ? 'модель не загружена в память' : 'сервер генерации недоступен'}
+            {status.loaded ? `${modelName(status.path)} · ${status.device ?? 'auto'}` : status.error ? 'ошибка загрузки LLM' : status.online ? 'модель не загружена в память' : 'сервер генерации недоступен'}
           </span>
         </div>
         <div className="flex items-center gap-1.5 pt-1 flex-wrap">
@@ -417,7 +428,12 @@ export function LlmChat({ open: isOpen, onOpenChange: setIsOpen }: LlmChatProps)
               </div>
             </>
           ) : (
-            <button className="btn btn-primary w-full justify-center" onClick={() => setQuantizationOpen(true)}><Server size={13} /> Загрузить LLM</button>
+            <button className="btn btn-primary w-full justify-center" disabled={loading} onClick={() => setQuantizationOpen(true)}><Server size={13} /> Загрузить LLM</button>
+          )}
+          {aiCfg.llmProvider !== 'openai' && !loadingModel && status.error && (
+            <div role="alert" className="rounded border border-danger/40 bg-danger/5 px-2 py-1.5 text-[10px] leading-relaxed text-danger break-words">
+              <strong>Причина:</strong> {status.error}
+            </div>
           )}
         </div>
       )}
