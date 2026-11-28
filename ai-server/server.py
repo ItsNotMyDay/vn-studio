@@ -129,22 +129,59 @@ def load_embed(path: str):
         model.eval()
         EMBED_STATE.update(model=model, tokenizer=tokenizer, loaded=True, error=None)
 
+def _unload_embed_locked() -> None:
+    """Release the embedding model and its cached GPU allocations.
+
+    The caller must hold EMBED_LOCK so another request cannot use the model
+    while its references are being cleared.
+    """
+    import gc
+
+    model = EMBED_STATE.get("model")
+    tokenizer = EMBED_STATE.get("tokenizer")
+    EMBED_STATE.update(model=None, tokenizer=None, loaded=False)
+    del model, tokenizer
+    gc.collect()
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+            torch.cuda.empty_cache()
+    except Exception:
+        # Cleanup must not hide the original indexing/search error.
+        pass
+
+
 def embed_texts(texts: list[str]) -> list[list[float]]:
+    """Encode one batch, loading the encoder lazily and unloading it afterwards."""
     import torch
     with EMBED_LOCK:
-        if not EMBED_STATE["loaded"]:
-            load_embed(EMBED_PATH_DEFAULT)
-        model = EMBED_STATE["model"]
-        tokenizer = EMBED_STATE["tokenizer"]
-        if model is None:
-            raise RuntimeError("embedding model is not loaded")
-        device = next(model.parameters()).device
-        batch = tokenizer(texts, padding=True, truncation=True, max_length=512, return_tensors="pt").to(device)
-        with torch.no_grad():
-            out = model(**batch)
-        emb = out.last_hidden_state.mean(dim=1)
-        emb = torch.nn.functional.normalize(emb, p=2, dim=1)
-        return emb.cpu().numpy().tolist()
+        try:
+            if not EMBED_STATE["loaded"]:
+                if not EMBED_PATH_DEFAULT or not os.path.isdir(EMBED_PATH_DEFAULT):
+                    raise FileNotFoundError(
+                        f"Embedding model folder not found: {EMBED_PATH_DEFAULT or '(not configured)'}"
+                    )
+                load_embed(EMBED_PATH_DEFAULT)
+            model = EMBED_STATE["model"]
+            tokenizer = EMBED_STATE["tokenizer"]
+            if model is None or tokenizer is None:
+                raise RuntimeError("embedding model did not initialize correctly")
+            device = next(model.parameters()).device
+            batch = tokenizer(texts, padding=True, truncation=True, max_length=512, return_tensors="pt").to(device)
+            with torch.no_grad():
+                out = model(**batch)
+                emb = out.last_hidden_state.mean(dim=1)
+                emb = torch.nn.functional.normalize(emb, p=2, dim=1)
+                result = emb.cpu().numpy().tolist()
+            return result
+        except Exception as exc:
+            EMBED_STATE.update(error=f"{type(exc).__name__}: {exc}")
+            raise
+        finally:
+            # Only Python lists leave this function; all tensors and model
+            # weights can be released before the next LLM/image-generation task.
+            _unload_embed_locked()
 
 def cosine_sim(a, b):
     s = sum(x * y for x, y in zip(a, b))
@@ -198,16 +235,21 @@ def embeddings_health():
 
 @app.post("/embeddings/unload")
 def embeddings_unload():
-    import gc
     with EMBED_LOCK:
-        EMBED_STATE.update(loaded=False, model=None, tokenizer=None, error=None)
-        gc.collect()
+        _unload_embed_locked()
+        EMBED_STATE.update(error=None)
     return {"ok": True}
 
 @app.post("/embeddings/index")
 def embeddings_index(req: IndexReq):
     # Keep indexing atomic with respect to the clear operation.
     with EMBED_LOCK:
+        if not req.chunks:
+            # An empty chapter must not trigger a model load; remove any old index.
+            path = os.path.join(EMBED_INDEX_DIR, f"{req.chapter_id}.json")
+            if os.path.isfile(path):
+                os.remove(path)
+            return {"ok": True, "count": 0}
         texts = [c["text"] for c in req.chunks]
         vecs = embed_texts(texts)
         chunks = [{"text": c["text"], "meta": c.get("meta", {}), "vec": v} for c, v in zip(req.chunks, vecs)]
@@ -234,12 +276,21 @@ def embeddings_clear():
 @app.post("/embeddings/search")
 def embeddings_search(req: SearchReq):
     with EMBED_LOCK:
-        q_vec = embed_texts([req.query])[0]
-        results = []
+        # The frontend may request RAG context even when no chapters have been
+        # indexed. Do not load a GPU model for an empty index collection.
+        indexed_chunks = []
         for cid in list_indexes():
             if cid == req.exclude_chapter:
                 continue
             chunks = load_index(cid)
+            if chunks:
+                indexed_chunks.append((cid, chunks))
+        if not indexed_chunks or req.top_k <= 0:
+            return {"results": []}
+
+        q_vec = embed_texts([req.query])[0]
+        results = []
+        for cid, chunks in indexed_chunks:
             for ch in chunks:
                 score = cosine_sim(q_vec, ch["vec"])
                 results.append({"chapter_id": cid, "text": ch["text"], "meta": ch.get("meta", {}), "score": score})
