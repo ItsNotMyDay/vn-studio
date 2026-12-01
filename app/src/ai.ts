@@ -759,7 +759,7 @@ export async function llmImproveMusicPrompt(
       : 'Choose a tempo that fits the idea; state it as a numeric BPM.',
     context.instrumental
       ? 'This is instrumental music. Do not request vocals, singing, chanting, spoken words, or lyrics anywhere in the prompt.'
-      : 'Vocals are allowed. Describe a suitable vocal delivery only when it supports the concept. If lyrics are supplied, preserve their wording and do not invent replacement lyrics.',
+      : 'Vocals are allowed. Describe a suitable vocal timbre, delivery, and placement only when it supports the concept. The actual lyrics are passed separately: never quote, reproduce, rewrite, or invent lyrics in this prompt, even if they are supplied in context.',
   ].join('\n');
 
   const user = [
