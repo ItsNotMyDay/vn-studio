@@ -771,16 +771,24 @@ export async function llmImproveMusicPrompt(
     sourcePrompt.trim(),
   ].filter(Boolean).join('\n\n');
 
+  let localJobId: string | null = null;
+  const cancelLocalJob = () => {
+    if (localJobId) void aiCancelJob(endpoint, localJobId);
+  };
+  signal?.addEventListener('abort', cancelLocalJob, { once: true });
   const response = await llmChat(
     endpoint,
     [{ role: 'system', content: system }, { role: 'user', content: user }],
     1100,
     0.65,
     undefined,
-    undefined,
+    id => {
+      localJobId = id;
+      if (signal?.aborted) cancelLocalJob();
+    },
     signal,
     remote,
-  );
+  ).finally(() => signal?.removeEventListener('abort', cancelLocalJob));
   const cleaned = response
     .trim()
     .replace(/^\x60{3}(?:text|markdown)?\s*/i, '')
