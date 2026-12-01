@@ -783,14 +783,12 @@ export async function llmImproveMusicPrompt(
   );
   const cleaned = response
     .trim()
-    .replace(/^```(?:text|markdown)?\\s*/i, '')
-    .replace(/\\s*```$/, '')
+    .replace(/^\x60{3}(?:text|markdown)?\s*/i, '')
+    .replace(/\s*\x60{3}$/, '')
     .trim();
   const requiredSections = ['Genre:', 'Tempo:', 'Key:', 'Mood:', 'Production Style:', 'Instrumentation:', 'Arrangement:'];
-  const missing = requiredSections.filter(section => !new RegExp(section.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\  return res.reply;
-}
-
-const SUGGESTION_EMOTIONS'), 'i').test(cleaned));
+  const normalized = cleaned.toLowerCase();
+  const missing = requiredSections.filter(section => !normalized.includes(section.toLowerCase()));
   if (cleaned.length < 80 || missing.length) {
     throw new Error('LLM вернула неполный музыкальный промпт. Нажми «Улучшить» ещё раз или продолжи с исходным описанием.');
   }
