@@ -247,7 +247,7 @@ export function AiAudioDialog({
           <span className="chip !text-[10px]" style={{ borderColor: phase === 'done' ? '#9dff5766' : '#3a4666', color: phase === 'done' ? '#9dff57' : '#8d97b5' }}>
             {phase === 'done' ? 'аудио готово' : 'ACE-Step 1.5 · локально'}
           </span>
-          <button className="btn !px-2" disabled={editingLocked} onClick={onClose} title="Закрыть"><X size={14} /></button>
+          <button className="btn !px-2" disabled={busy} onClick={onClose} title="Закрыть"><X size={14} /></button>
         </div>
 
         <div className="p-4 grid grid-cols-1 md:grid-cols-[1fr_250px] gap-4">
@@ -359,7 +359,7 @@ export function AiAudioDialog({
               {phase === 'generating' ? 'Генерация…' : result ? 'Сгенерировать ещё' : 'Сгенерировать'}
             </button>
 
-            <button className="btn w-full justify-center" disabled={busy || !result} onClick={apply}>
+            <button className="btn w-full justify-center" disabled={editingLocked || !result} onClick={apply}>
               {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
               Добавить в ассеты
             </button>
