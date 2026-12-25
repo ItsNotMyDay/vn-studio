@@ -1,32 +1,23 @@
-# React + TypeScript + Vite
+# VN Studio desktop frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+This directory contains the React/TypeScript user interface and the Tauri desktop application.
 
-Currently, two official plugins are available:
+The main project overview, architecture, AI-server setup, supported workflows, and current limitations are documented in the [repository README](../README.md).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Development
 
-## React Compiler
+Requirements: Node.js 22+, npm, Rust stable, and the platform prerequisites for Tauri 2.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm ci
+npm run tauri dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Build and lint the frontend:
+
+```bash
+npm run build
+npm run lint
+```
+
+The UI communicates with the separate Python AI service. Its default endpoint is `http://127.0.0.1:8765`; configure an already running local or remote endpoint in the application settings when automatic local server setup is unavailable.
